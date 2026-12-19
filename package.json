@@ -1,0 +1,41 @@
+{
+  "name": "file_server",
+  "version": "1.0.0",
+  "description": "Self-hosted Cloudinary-style file storage API: filesystem storage, Postgres metadata, Redis-backed per-API-key rate limiting",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "backup": "node scripts/backup.js",
+    "restore": "node scripts/restore.js",
+    "gc": "node scripts/gc.js",
+    "bench": "node bench/run-bench.js",
+    "bench:k6": "k6 run bench/k6/scenario.js",
+    "build:ui": "npm --prefix ui run build",
+    "test": "node --test",
+    "download": "node scripts/parallel-download.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1178.0",
+    "archiver": "^6.0.0",
+    "compression": "^1.8.1",
+    "dotenv": "^16.4.5",
+    "express": "^5.1.0",
+    "file-type": "^21.3.4",
+    "helmet": "^8.0.0",
+    "ioredis": "^5.4.1",
+    "morgan": "^1.10.0",
+    "multer": "^2.0.1",
+    "pg": "^8.13.0",
+    "rate-limiter-flexible": "^5.0.3",
+    "sharp": "^0.34.5"
+  },
+  "devDependencies": {
+    "@types/compression": "^1.8.1",
+    "autocannon": "^8.0.0"
+  }
+}

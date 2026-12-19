@@ -1,0 +1,121 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fileserver}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fileserver}
+      POSTGRES_DB: ${POSTGRES_DB:-fileserver}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432" # host access for tests/scripts
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6379:6379" # host access for tests/scripts
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  localstack:
+    # Local S3-compatible object store for local dev/benchmarks. (MinIO's Docker
+    # Hub repo `minio/minio` has been retired upstream; LocalStack S3 is the
+    # reliable local backend today.)
+    image: localstack/localstack:3.8
+    environment:
+      SERVICES: s3
+      S3_PORT: "4566"
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-test}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-test}
+      DATA_DIR: /data
+    ports:
+      - "${LOCALSTACK_S3_PORT:-4566}:4566" # S3 API
+    volumes:
+      - localstack-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4566/_localstack/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      localstack:
+        condition: service_healthy
+    environment: &app_env
+      PORT: 3000
+      DATABASE_URL: postgres://${POSTGRES_USER:-fileserver}:${POSTGRES_PASSWORD:-fileserver}@db:5432/${POSTGRES_DB:-fileserver}
+      REDIS_URL: redis://redis:6379
+      # Storage backend: local FS (default) or S3-compatible (LocalStack in compose)
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+      UPLOAD_DIR: ${UPLOAD_DIR:-/data/uploads}
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://localstack:4566}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-files}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-test}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-test}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-dev-admin-token-change-me}
+      MAX_FILE_SIZE_MB: ${MAX_FILE_SIZE_MB:-25}
+      RATE_LIMIT_WINDOW_SEC: ${RATE_LIMIT_WINDOW_SEC:-60}
+      RATE_LIMIT_MAX_REQUESTS: ${RATE_LIMIT_MAX_REQUESTS:-240}
+      UPLOAD_RATE_LIMIT_MAX: ${UPLOAD_RATE_LIMIT_MAX:-60}
+      MIRROR_BASE_URLS: ${MIRROR_BASE_URLS:-}
+      BACKUP_DIR: /data/backups
+      BACKUP_KEEP: ${BACKUP_KEEP:-7}
+      URL_SIGNING_SECRET: ${URL_SIGNING_SECRET:-}
+      SIGNED_URL_MAX_TTL_SEC: ${SIGNED_URL_MAX_TTL_SEC:-604800}
+      ALLOWED_MIME_TYPES: ${ALLOWED_MIME_TYPES:-}
+      IMAGE_PIPELINE_ENABLED: ${IMAGE_PIPELINE_ENABLED:-true}
+      IMAGE_MAX_PIXELS: ${IMAGE_MAX_PIXELS:-50000000}
+      IMAGE_VARIANT_SIZES: ${IMAGE_VARIANT_SIZES:-thumb:150,small:320,medium:640,large:1024}
+      IMAGE_VARIANT_FORMATS: ${IMAGE_VARIANT_FORMATS:-webp,avif}
+      ACCESS_LOG: ${ACCESS_LOG:-on}
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      - uploads:/data/uploads
+      - backups:/data/backups
+    restart: unless-stopped
+
+  # Optional second node for multi-source downloads / horizontal read scaling.
+  # Start with: docker compose --profile multi up -d
+  app2:
+    build: .
+    profiles: ["multi"]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      localstack:
+        condition: service_healthy
+    environment:
+      <<: *app_env
+      MIRROR_BASE_URLS: http://localhost:3000
+    ports:
+      - "3001:3000"
+    volumes:
+      - uploads:/data/uploads
+      - backups:/data/backups
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  uploads:
+  backups:
+  localstack-data:

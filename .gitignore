@@ -1,0 +1,6 @@
+node_modules/
+.env
+uploads/
+*.log
+ui/node_modules/
+ui/dist/
